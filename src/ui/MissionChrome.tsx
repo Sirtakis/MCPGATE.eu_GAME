@@ -12,6 +12,7 @@ import {
   Moon,
   Volume2,
   VolumeX,
+  Bot,
 } from 'lucide-react';
 import { BADGES, CHARACTERS, UI_TEXT, t } from '../content/i18n';
 import { MissionDefinition, MissionEvaluation } from '../content/missions';
@@ -29,6 +30,7 @@ interface MissionHeaderProps {
   onBackToMap: () => void;
   onOpenGlossary: (termId?: string) => void;
   onOpenDashboard?: () => void;
+  onOpenMentorChat?: () => void;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
@@ -45,6 +47,7 @@ export const MissionHeader: React.FC<MissionHeaderProps> = ({
   onBackToMap,
   onOpenGlossary,
   onOpenDashboard,
+  onOpenMentorChat,
   onToggleLang,
   onToggleTheme,
   onToggleMute,
@@ -113,6 +116,20 @@ export const MissionHeader: React.FC<MissionHeaderProps> = ({
             >
               <Award className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
               {t(UI_TEXT.playerDashboard, lang)}
+            </button>
+          )}
+          {onOpenMentorChat && (
+            <button
+              type="button"
+              onClick={() => {
+                playClick();
+                onOpenMentorChat();
+              }}
+              aria-label={lang === 'de' ? 'KI-Mentor-Chat öffnen' : 'Open AI Mentor Chat'}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:border-sky-500 transition-colors whitespace-nowrap"
+            >
+              <Bot className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
+              {t(UI_TEXT.mentorChat, lang)}
             </button>
           )}
           <button

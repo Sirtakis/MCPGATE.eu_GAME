@@ -2,5 +2,7 @@
   "name": "Gateway Academy",
   "description": "An interactive learning game for configuring and programming against the MCP Security & Audit Gateway at Acme GmbH.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

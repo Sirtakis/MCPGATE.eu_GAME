@@ -27,19 +27,26 @@ import {
   MissionHeader,
   VerdictDebriefModal,
 } from './ui/MissionChrome';
+import { Gateway3DScene } from './ui/Gateway3DScene';
+import { FirebaseErrorBoundary } from './ui/FirebaseErrorBoundary';
+import { MentorChatModal } from './ui/MentorChatModal';
+import { MultiplayerArenaView } from './ui/MultiplayerArenaView';
 import { NightShiftMission } from './ui/NightShiftMission';
 import { PlayerDashboardModal } from './ui/PlayerDashboardModal';
 import { SandboxView } from './ui/SandboxView';
 import { TitleScreen } from './ui/TitleScreen';
+import { VideoStudioModal } from './ui/VideoStudioModal';
+import { VoiceBriefingModal } from './ui/VoiceBriefingModal';
 import { setAudioMuted } from './ui/sound';
 
-type AppScreen = 'title' | 'map' | 'mission' | 'sandbox';
+type AppScreen = 'title' | 'map' | 'mission' | 'sandbox' | 'scene3d' | 'arena';
 
 export default function App() {
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
   const [screen, setScreen] = useState<AppScreen>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('arena') === '1') return 'arena';
       if (params.get('autostart') === '1') return 'map';
     }
     return 'title';
@@ -56,6 +63,9 @@ export default function App() {
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryTerm, setGlossaryTerm] = useState<string | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [videoOpen, setVideoOpen] = useState(false);
 
   // Persist progress & sync theme/mute/body state
   useEffect(() => {
@@ -87,11 +97,18 @@ export default function App() {
       const inEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
       if (e.key === 'Escape') {
-        if (dashboardOpen) {
+        if (chatOpen) {
+          setChatOpen(false);
+        } else if (voiceOpen) {
+          setVoiceOpen(false);
+        } else if (videoOpen) {
+          setVideoOpen(false);
+        } else if (dashboardOpen) {
           setDashboardOpen(false);
         } else if (glossaryOpen) {
           setGlossaryOpen(false);
-        } else if (screen === 'mission' || screen === 'sandbox') {
+        } else if (screen === 'mission' || screen === 'sandbox' || screen === 'scene3d' || screen === 'arena') {
+          if (inEditable) return;
           setScreen('map');
           setActiveMission(null);
           setEvaluation(null);
@@ -105,7 +122,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dashboardOpen, glossaryOpen, screen, toggleMute]);
+  }, [chatOpen, voiceOpen, videoOpen, dashboardOpen, glossaryOpen, screen, toggleMute]);
 
   const launchMission = useCallback(async (mission: MissionDefinition) => {
     setActiveMission(mission);
@@ -187,6 +204,7 @@ export default function App() {
           muted={progress.muted}
           hasProgress={hasProgress}
           onStart={() => setScreen('map')}
+          onOpenArena={() => setScreen('arena')}
           onOpenGlossary={() => openGlossary()}
           onToggleLang={toggleLang}
           onToggleTheme={toggleTheme}
@@ -206,6 +224,11 @@ export default function App() {
           onOpenSandbox={() => setScreen('sandbox')}
           onOpenGlossary={() => openGlossary()}
           onOpenDashboard={() => setDashboardOpen(true)}
+          onOpen3DScene={() => setScreen('scene3d')}
+          onOpenArena={() => setScreen('arena')}
+          onOpenMentorChat={() => setChatOpen(true)}
+          onOpenVoiceBriefing={() => setVoiceOpen(true)}
+          onOpenVideoStudio={() => setVideoOpen(true)}
           onToggleLang={toggleLang}
           onToggleTheme={toggleTheme}
           onToggleMute={toggleMute}
@@ -213,6 +236,22 @@ export default function App() {
           onResetProgress={() => setProgress(createDefaultProgress())}
           onReturnToTitle={() => setScreen('title')}
         />
+      )}
+
+      {screen === 'scene3d' && (
+        <Gateway3DScene
+          lang={progress.language}
+          onBackToMap={() => setScreen('map')}
+        />
+      )}
+
+      {screen === 'arena' && (
+        <FirebaseErrorBoundary onReset={() => setScreen('map')}>
+          <MultiplayerArenaView
+            lang={progress.language}
+            onBackToMap={() => setScreen('map')}
+          />
+        </FirebaseErrorBoundary>
       )}
 
       {screen === 'sandbox' && (
@@ -245,6 +284,7 @@ export default function App() {
             }}
             onOpenGlossary={(cid) => openGlossary(cid)}
             onOpenDashboard={() => setDashboardOpen(true)}
+            onOpenMentorChat={() => setChatOpen(true)}
             onToggleLang={toggleLang}
             onToggleTheme={toggleTheme}
             onToggleMute={toggleMute}
@@ -339,6 +379,24 @@ export default function App() {
         onSelectMission={(m) => {
           void launchMission(m);
         }}
+      />
+
+      <MentorChatModal
+        open={chatOpen}
+        lang={progress.language}
+        onClose={() => setChatOpen(false)}
+      />
+
+      <VoiceBriefingModal
+        open={voiceOpen}
+        lang={progress.language}
+        onClose={() => setVoiceOpen(false)}
+      />
+
+      <VideoStudioModal
+        open={videoOpen}
+        lang={progress.language}
+        onClose={() => setVideoOpen(false)}
       />
     </>
   );

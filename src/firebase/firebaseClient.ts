@@ -1,0 +1,400 @@
+import { initializeApp } from 'firebase/app';
+import {
+  GoogleAuthProvider,
+  User,
+  getAuth,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getFirestore,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  CareerStatsSnapshot,
+  RankTitle,
+  RoomVisibility,
+  computeNextCareerStats,
+  computeRankTitle,
+} from '../engine/arenaEngine';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+void testConnection();
+
+export interface CloudPlayerProfile extends CareerStatsSnapshot {
+  uid: string;
+  displayName: string;
+  accountTier: 'gmail';
+  isPublic: true;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface CloudMatchRecord {
+  id: string;
+  uid: string;
+  roomCode: string;
+  roomVisibility: RoomVisibility;
+  score: number;
+  placement: number;
+  playerCount: number;
+  correctCount: number;
+  totalRounds: number;
+  ratingDelta: number;
+  status: 'completed';
+  createdAtMs: number;
+}
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
+const VALID_ROOM_CODE_RE = /^[A-Z0-9-]+$/;
+
+function clampDisplayName(raw: string | null | undefined, email: string | null | undefined): string {
+  const fallback = (email?.split('@')[0] || 'GmailPlayer').replace(/[^a-zA-Z0-9 _.-]/g, '');
+  const base = (raw || fallback || 'GmailPlayer').trim().replace(/\s+/g, ' ');
+  if (base.length < 2) return 'GmailPlayer';
+  return base.slice(0, 32);
+}
+
+function sanitizeUid(uid: string): string {
+  if (!uid || uid.length > 128 || !VALID_ID_RE.test(uid)) {
+    throw new Error('Invalid Firebase UID format.');
+  }
+  return uid;
+}
+
+function sanitizeRoomCode(raw: string): string {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+  if (cleaned.length < 4 || !VALID_ROOM_CODE_RE.test(cleaned)) {
+    return 'AC-0000';
+  }
+  return cleaned;
+}
+
+export function subscribeAuth(callback: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function signInWithGmail(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export async function signOutGmail(): Promise<void> {
+  await signOut(auth);
+}
+
+export async function syncGmailPlayerProfile(user: User): Promise<CloudPlayerProfile> {
+  const uid = sanitizeUid(user.uid);
+  const email = (user.email ?? '').trim().slice(0, 254);
+  const photoUrl = (user.photoURL ?? '').trim().slice(0, 512);
+  const profilePath = `playerProfiles/${uid}`;
+  const privatePath = `playerPrivate/${uid}`;
+
+  const profileRef = doc(db, 'playerProfiles', uid);
+  let existingProfile: CloudPlayerProfile | null = null;
+  try {
+    const snap = await getDoc(profileRef);
+    if (snap.exists()) {
+      existingProfile = snap.data() as CloudPlayerProfile;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, profilePath);
+  }
+
+  if (!existingProfile) {
+    const displayName = clampDisplayName(user.displayName, user.email);
+    const initialDoc = {
+      uid,
+      displayName,
+      accountTier: 'gmail' as const,
+      isPublic: true as const,
+      rating: 1000,
+      wins: 0,
+      matchesPlayed: 0,
+      bestScore: 0,
+      totalPoints: 0,
+      accuracyPct: 0,
+      rankTitle: computeRankTitle(1000) as RankTitle,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(profileRef, initialDoc);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, profilePath);
+    }
+    existingProfile = {
+      uid,
+      displayName,
+      accountTier: 'gmail',
+      isPublic: true,
+      rating: 1000,
+      wins: 0,
+      matchesPlayed: 0,
+      bestScore: 0,
+      totalPoints: 0,
+      accuracyPct: 0,
+      rankTitle: 'Analyst',
+    };
+  }
+
+  // Sync PII-isolated private record (email + photoUrl) strictly owned by uid
+  if (email.length >= 3 && user.emailVerified) {
+    const privateRef = doc(db, 'playerPrivate', uid);
+    let privateExists = false;
+    try {
+      const privSnap = await getDoc(privateRef);
+      privateExists = privSnap.exists();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, privatePath);
+    }
+
+    try {
+      if (!privateExists) {
+        await setDoc(privateRef, {
+          uid,
+          email,
+          photoUrl,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(privateRef, {
+          photoUrl,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        privateExists ? OperationType.UPDATE : OperationType.CREATE,
+        privatePath,
+      );
+    }
+  }
+
+  return existingProfile;
+}
+
+export async function recordGmailMatchResult(
+  user: User,
+  currentProfile: CloudPlayerProfile,
+  summary: {
+    roomCode: string;
+    roomVisibility: RoomVisibility;
+    score: number;
+    placement: number;
+    playerCount: number;
+    correctCount: number;
+    totalRounds: number;
+    displayName?: string;
+  },
+): Promise<{ updatedProfile: CloudPlayerProfile; ratingDelta: number }> {
+  const uid = sanitizeUid(user.uid);
+  const profilePath = `playerProfiles/${uid}`;
+  const { next, ratingDelta } = computeNextCareerStats(currentProfile, summary);
+  const safeDisplayName = clampDisplayName(summary.displayName ?? currentProfile.displayName, user.email);
+
+  const profileRef = doc(db, 'playerProfiles', uid);
+  try {
+    await updateDoc(profileRef, {
+      displayName: safeDisplayName,
+      rating: next.rating,
+      wins: next.wins,
+      matchesPlayed: next.matchesPlayed,
+      bestScore: next.bestScore,
+      totalPoints: next.totalPoints,
+      accuracyPct: next.accuracyPct,
+      rankTitle: next.rankTitle,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, profilePath);
+  }
+
+  const matchId = `m_${uid.slice(0, 12)}_${Date.now()}`;
+  const matchPath = `matchRecords/${matchId}`;
+  const safeRoomCode = sanitizeRoomCode(summary.roomCode);
+  const clampedPlayerCount = Math.max(1, Math.min(16, Math.round(summary.playerCount)));
+  const clampedPlacement = Math.max(1, Math.min(clampedPlayerCount, Math.round(summary.placement)));
+  const clampedTotalRounds = Math.max(1, Math.min(20, Math.round(summary.totalRounds)));
+  const clampedCorrect = Math.max(0, Math.min(clampedTotalRounds, Math.round(summary.correctCount)));
+  const clampedScore = Math.max(0, Math.min(100000, Math.round(summary.score)));
+  const clampedDelta = Math.max(-200, Math.min(200, Math.round(ratingDelta)));
+
+  try {
+    await setDoc(doc(db, 'matchRecords', matchId), {
+      uid,
+      roomCode: safeRoomCode,
+      roomVisibility: summary.roomVisibility === 'private' ? 'private' : 'public',
+      score: clampedScore,
+      placement: clampedPlacement,
+      playerCount: clampedPlayerCount,
+      correctCount: clampedCorrect,
+      totalRounds: clampedTotalRounds,
+      ratingDelta: clampedDelta,
+      status: 'completed',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, matchPath);
+  }
+
+  return {
+    ratingDelta: clampedDelta,
+    updatedProfile: {
+      ...currentProfile,
+      ...next,
+      displayName: safeDisplayName,
+    },
+  };
+}
+
+export function subscribeGlobalLeaderboard(
+  onUpdate: (profiles: CloudPlayerProfile[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  const path = 'playerProfiles';
+  const q = query(collection(db, path), where('isPublic', '==', true), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => d.data() as CloudPlayerProfile);
+      rows.sort((a, b) => {
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        return b.bestScore - a.bestScore;
+      });
+      onUpdate(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+
+export function subscribeMyMatchHistory(
+  uid: string,
+  onUpdate: (records: CloudMatchRecord[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  const path = 'matchRecords';
+  const q = query(collection(db, path), where('uid', '==', uid), limit(25));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: CloudMatchRecord[] = snapshot.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const ts = data.createdAt as Timestamp | undefined;
+        return {
+          id: d.id,
+          uid: String(data.uid ?? ''),
+          roomCode: String(data.roomCode ?? ''),
+          roomVisibility: data.roomVisibility === 'private' ? 'private' : 'public',
+          score: Number(data.score ?? 0),
+          placement: Number(data.placement ?? 1),
+          playerCount: Number(data.playerCount ?? 1),
+          correctCount: Number(data.correctCount ?? 0),
+          totalRounds: Number(data.totalRounds ?? 5),
+          ratingDelta: Number(data.ratingDelta ?? 0),
+          status: 'completed',
+          createdAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now(),
+        };
+      });
+      rows.sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}

@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public, non-PII multiplayer career profile and verified Gmail leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the verified Gmail player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "description": "Public player callsign displayed on the leaderboard and in rooms."
+        },
+        "accountTier": {
+          "type": "string",
+          "enum": ["gmail"],
+          "description": "Verified account tier."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks profile visible on the global multiplayer leaderboard."
+        },
+        "rating": {
+          "type": "number",
+          "description": "Current multiplayer skill rating (500 to 4000)."
+        },
+        "wins": {
+          "type": "number",
+          "description": "Total first-place arena match victories."
+        },
+        "matchesPlayed": {
+          "type": "number",
+          "description": "Total completed multiplayer matches."
+        },
+        "bestScore": {
+          "type": "number",
+          "description": "Highest single-match arena score."
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "Cumulative career arena points."
+        },
+        "accuracyPct": {
+          "type": "number",
+          "description": "Career incident accuracy percentage (0 to 100)."
+        },
+        "rankTitle": {
+          "type": "string",
+          "enum": ["Intern", "Analyst", "Architect", "Sentinel"],
+          "description": "Career security tier derived from rating."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "accountTier",
+        "isPublic",
+        "rating",
+        "wins",
+        "matchesPlayed",
+        "bestScore",
+        "totalPoints",
+        "accuracyPct",
+        "rankTitle",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerPrivateInfo": {
+      "title": "PlayerPrivateInfo",
+      "description": "PII-isolated private account metadata strictly accessible only to the owning authenticated Gmail user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "format": "email",
+          "description": "Verified Gmail/Google account email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Optional Google profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when private record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["uid", "email", "photoUrl", "createdAt", "updatedAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed multiplayer arena match summary for a verified Gmail player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owning player Firebase Auth UID."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Arena room code where the match took place."
+        },
+        "roomVisibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Whether the match room was public or invite-only private."
+        },
+        "score": {
+          "type": "number",
+          "description": "Points scored by the player in this match."
+        },
+        "placement": {
+          "type": "number",
+          "description": "Final rank in the match (1 = winner)."
+        },
+        "playerCount": {
+          "type": "number",
+          "description": "Total number of players in the match."
+        },
+        "correctCount": {
+          "type": "number",
+          "description": "Number of rounds answered correctly."
+        },
+        "totalRounds": {
+          "type": "number",
+          "description": "Total rounds played in the match."
+        },
+        "ratingDelta": {
+          "type": "number",
+          "description": "Rating change applied after the match (-200 to 200)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed"],
+          "description": "Terminal match record status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match record was stored."
+        }
+      },
+      "required": [
+        "uid",
+        "roomCode",
+        "roomVisibility",
+        "score",
+        "placement",
+        "playerCount",
+        "correctCount",
+        "totalRounds",
+        "ratingDelta",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/playerProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public leaderboard profiles (no PII) for verified Gmail players; readable by both free guests and signed-in players."
+    },
+    "/playerPrivate/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerPrivateInfo" },
+      "description": "PII-isolated private info (email, photoUrl) readable and writable strictly by the owning verified Gmail user."
+    },
+    "/matchRecords/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Immutable per-player completed match history strictly scoped to the owning verified Gmail user."
+    }
+  }
+}

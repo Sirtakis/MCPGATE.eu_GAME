@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Volume2, VolumeX, Sun, Moon, BookOpen } from 'lucide-react';
+import { Volume2, VolumeX, Sun, Moon, BookOpen, Users } from 'lucide-react';
 import { TITLE_BACKDROP_URL, UI_TEXT, t } from '../content/i18n';
 import { Language, ThemeMode } from '../engine/types';
 import { playClick } from './sound';
@@ -10,6 +10,7 @@ interface TitleScreenProps {
   muted: boolean;
   hasProgress: boolean;
   onStart: () => void;
+  onOpenArena: () => void;
   onOpenGlossary: () => void;
   onToggleLang: () => void;
   onToggleTheme: () => void;
@@ -22,6 +23,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   muted,
   hasProgress,
   onStart,
+  onOpenArena,
   onOpenGlossary,
   onToggleLang,
   onToggleTheme,
@@ -183,8 +185,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </p>
           </div>
 
-          {/* Primary Actions (<= 2 actions) */}
-          <div className="flex flex-wrap items-center gap-4">
+          {/* Primary Actions (<= 3 actions) */}
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-start="true"
@@ -195,6 +197,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               className="px-7 py-3.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:scale-[0.99] text-slate-950 font-display font-bold text-base tracking-tight transition-all shadow-lg shadow-sky-950/50 whitespace-nowrap"
             >
               {hasProgress ? t(UI_TEXT.continueShift, lang) : t(UI_TEXT.startGame, lang)}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playClick();
+                onOpenArena();
+              }}
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-semibold text-sm transition-colors whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              {lang === 'de' ? 'Mehrspieler-Arena (Free & Gmail)' : 'Multiplayer Arena (Free & Gmail)'}
             </button>
             <button
               type="button"

@@ -16,6 +16,11 @@ import {
   FlaskConical,
   AlertOctagon,
   Compass,
+  Box,
+  Bot,
+  Mic,
+  Film,
+  Users,
 } from 'lucide-react';
 import { BADGES, UI_TEXT, t } from '../content/i18n';
 import {
@@ -42,6 +47,11 @@ interface CampusMapProps {
   onOpenSandbox: () => void;
   onOpenGlossary: () => void;
   onOpenDashboard: () => void;
+  onOpen3DScene: () => void;
+  onOpenArena: () => void;
+  onOpenMentorChat: () => void;
+  onOpenVoiceBriefing: () => void;
+  onOpenVideoStudio: () => void;
   onToggleLang: () => void;
   onToggleTheme: () => void;
   onToggleMute: () => void;
@@ -59,6 +69,11 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   onOpenSandbox,
   onOpenGlossary,
   onOpenDashboard,
+  onOpen3DScene,
+  onOpenArena,
+  onOpenMentorChat,
+  onOpenVoiceBriefing,
+  onOpenVideoStudio,
   onToggleLang,
   onToggleTheme,
   onToggleMute,
@@ -208,6 +223,17 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playClick();
+                onOpenArena();
+              }}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
+              {lang === 'de' ? 'Live-Arena' : 'Live Arena'}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -664,6 +690,132 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               </div>
             </div>
           </div>
+        </section>
+
+        {/* Interactive Studio & 3D Operations Strip */}
+        <section
+          aria-label={lang === 'de' ? 'Interaktive Acme-Studios & 3D-Ansicht' : 'Interactive Acme Studios & 3D View'}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenArena();
+            }}
+            className="text-left p-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 dark:bg-emerald-500/10 hover:border-emerald-400 transition-colors flex items-start gap-3"
+          >
+            <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
+              <Users className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">FREE & GMAIL</div>
+              <div className="font-display font-bold text-sm">
+                {lang === 'de' ? 'Multiplayer-Arena' : 'Multiplayer Arena'}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                {lang === 'de'
+                  ? 'Echtzeit-Räume für Gastspieler & Gmail-Konten mit Cloud-Rangliste.'
+                  : 'Real-time rooms for Free guests & Gmail accounts with Cloud ELO.'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpen3DScene();
+            }}
+            className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-sky-500 transition-colors flex items-start gap-3"
+          >
+            <div className="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
+              <Box className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono text-sky-700 dark:text-sky-400">THREE.JS · 3D</div>
+              <div className="font-display font-bold text-sm">
+                {lang === 'de' ? '3D Gateway-Vault' : '3D Gateway Vault'}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                {lang === 'de'
+                  ? 'Interaktive 3D-Kammer mit 8 Pipeline-Portalen & Explosionsansicht.'
+                  : 'Interactive 3D vault with 8 pipeline portals & exploded core.'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenMentorChat();
+            }}
+            className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-sky-500 transition-colors flex items-start gap-3"
+          >
+            <div className="w-9 h-9 rounded-lg bg-indigo-500/15 border border-indigo-500/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+              <Bot className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono text-indigo-700 dark:text-indigo-400">GEMINI 4 CHAT</div>
+              <div className="font-display font-bold text-sm">
+                {lang === 'de' ? 'Sicherheits-Mentor' : 'Security Mentor Chat'}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                {lang === 'de'
+                  ? 'Multi-Turn-Chat mit Mara, Ben & Kit (Carbon, Neon, Hydrogen, Flash Lite).'
+                  : 'Multi-turn chat with Mara, Ben & Kit (Carbon, Neon, Hydrogen, Flash Lite).'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenVoiceBriefing();
+            }}
+            className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-emerald-500 transition-colors flex items-start gap-3"
+          >
+            <div className="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+              <Mic className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">GEMINI 3.8 LIVE</div>
+              <div className="font-display font-bold text-sm">
+                {lang === 'de' ? 'Live-Voice-Briefing' : 'Live Voice Briefing'}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                {lang === 'de'
+                  ? 'Echtzeit-Sprachgespräch mit Mara über die Live API.'
+                  : 'Real-time voice conversation with Mara over the Live API.'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenVideoStudio();
+            }}
+            className="text-left p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111B2E] hover:border-amber-500 transition-colors flex items-start gap-3"
+          >
+            <div className="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+              <Film className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono text-amber-700 dark:text-amber-400">OMNI FLASH VIDEO</div>
+              <div className="font-display font-bold text-sm">
+                {lang === 'de' ? 'Briefing-Videostudio' : 'Briefing Video Studio'}
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                {lang === 'de'
+                  ? 'Text-zu-Video & Fotos zu 16:9 / 9:16 Videos animieren.'
+                  : 'Generate video from text or animate uploaded photos (16:9 & 9:16).'}
+              </p>
+            </div>
+          </button>
         </section>
 
         {/* Two Tracks Side by Side */}
