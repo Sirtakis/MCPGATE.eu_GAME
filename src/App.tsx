@@ -211,7 +211,7 @@ export default function App() {
       });
 
       // Automatically publish best score to Firestore leaderboard if signed in with verified Gmail
-      const currentUser = auth.currentUser;
+      const currentUser = auth?.currentUser ?? null;
       if (result.passed && currentUser?.emailVerified) {
         const score = computeMissionScorePoints(bestStarsNow, bestHintsNow, nextTrustNow);
         void submitMissionScore(currentUser, {

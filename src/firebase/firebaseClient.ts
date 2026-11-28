@@ -1,5 +1,6 @@
-import { initializeApp } from 'firebase/app';
+import { FirebaseOptions, initializeApp } from 'firebase/app';
 import {
+  Auth,
   GoogleAuthProvider,
   User,
   getAuth,
@@ -8,6 +9,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  Firestore,
   Timestamp,
   collection,
   doc,
@@ -22,7 +24,6 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 import {
   CareerStatsSnapshot,
   RankTitle,
@@ -31,9 +32,34 @@ import {
   computeRankTitle,
 } from '../engine/arenaEngine';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+interface FirebaseAppletConfig extends FirebaseOptions {
+  firestoreDatabaseId?: string;
+}
+
+const configModules = import.meta.glob<{ default?: FirebaseAppletConfig }>(
+  '../../firebase-applet-config.json',
+  { eager: true },
+);
+const rawConfig = Object.values(configModules)[0]?.default;
+const firebaseConfig =
+  rawConfig &&
+  typeof rawConfig.apiKey === 'string' &&
+  rawConfig.apiKey.trim().length > 0 &&
+  typeof rawConfig.projectId === 'string' &&
+  rawConfig.projectId.trim().length > 0 &&
+  rawConfig.projectId !== 'remixed-project-id'
+    ? rawConfig
+    : null;
+
+const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
+export const db: Firestore | null =
+  app && firebaseConfig
+    ? firebaseConfig.firestoreDatabaseId
+      ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+      : getFirestore(app)
+    : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
+export const isFirebaseConfigured = Boolean(app && db && auth);
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -72,13 +98,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -91,6 +117,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -152,19 +179,32 @@ function sanitizeRoomCode(raw: string): string {
 }
 
 export function subscribeAuth(callback: (user: User | null) => void): () => void {
+  if (!auth) {
+    callback(null);
+    return () => {};
+  }
   return onAuthStateChanged(auth, callback);
 }
 
 export async function signInWithGmail(): Promise<User> {
+  if (!auth) {
+    throw new Error(
+      'Firebase is not configured yet. Import this app into a new AI Studio applet and provision Firebase in project "mcpgate".',
+    );
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
 
 export async function signOutGmail(): Promise<void> {
+  if (!auth) return;
   await signOut(auth);
 }
 
 export async function syncGmailPlayerProfile(user: User): Promise<CloudPlayerProfile> {
+  if (!db) {
+    throw new Error('Firebase is not configured yet for project "mcpgate".');
+  }
   const uid = sanitizeUid(user.uid);
   const email = (user.email ?? '').trim().slice(0, 254);
   const photoUrl = (user.photoURL ?? '').trim().slice(0, 512);
@@ -271,6 +311,9 @@ export async function recordGmailMatchResult(
     displayName?: string;
   },
 ): Promise<{ updatedProfile: CloudPlayerProfile; ratingDelta: number }> {
+  if (!db) {
+    throw new Error('Firebase is not configured yet for project "mcpgate".');
+  }
   const uid = sanitizeUid(user.uid);
   const profilePath = `playerProfiles/${uid}`;
   const { next, ratingDelta } = computeNextCareerStats(currentProfile, summary);
@@ -335,6 +378,10 @@ export function subscribeGlobalLeaderboard(
   onUpdate: (profiles: CloudPlayerProfile[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!db) {
+    onUpdate([]);
+    return () => {};
+  }
   const path = 'playerProfiles';
   const q = query(collection(db, path), where('isPublic', '==', true), limit(50));
   return onSnapshot(
@@ -363,6 +410,10 @@ export function subscribeMyMatchHistory(
   onUpdate: (records: CloudMatchRecord[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!db) {
+    onUpdate([]);
+    return () => {};
+  }
   const path = 'matchRecords';
   const q = query(collection(db, path), where('uid', '==', uid), limit(25));
   return onSnapshot(
@@ -456,7 +507,7 @@ export async function submitMissionScore(
     completedCount: number;
   },
 ): Promise<CloudMissionScore | null> {
-  if (!user.emailVerified) {
+  if (!db || !user.emailVerified) {
     return null;
   }
 
@@ -586,6 +637,10 @@ export function subscribeMissionLeaderboard(
   onUpdate: (scores: CloudMissionScore[]) => void,
   onError?: (err: Error) => void,
 ): () => void {
+  if (!db) {
+    onUpdate([]);
+    return () => {};
+  }
   const path = 'missionScores';
   const q = query(collection(db, path), where('isPublic', '==', true), limit(100));
   return onSnapshot(
