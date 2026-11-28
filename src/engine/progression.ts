@@ -1,6 +1,6 @@
 import { BADGES, BadgeDef } from '../content/i18n';
 import { MissionDefinition } from '../content/missions/types';
-import { BadgeId, PlayerProgress } from './storage';
+import { BadgeId, PlayerProgress, getActiveMissionStreak } from './storage';
 import { Language } from './types';
 
 export interface RankTier {
@@ -64,6 +64,15 @@ export interface PlayerDashboardStats {
   earnedBadgeCount: number;
   totalBadgeCount: number;
   glossaryUnlockedCount: number;
+  dailyStreak: number;
+  longestStreak: number;
+  lastLoginDate: string | null;
+  missionStreak: number;
+  longestMissionStreak: number;
+  completedMissionToday: boolean;
+  missionStreakAtRisk: boolean;
+  lastMissionCompletedDate: string | null;
+  dailyChallengesCompletedCount: number;
   tracks: {
     intro: TrackProgressSummary;
     admin: TrackProgressSummary;
@@ -102,7 +111,8 @@ const BADGE_UNLOCK_COPY: Record<BadgeId, Record<Language, string>> = {
 
 export function computePlayerStats(
   progress: PlayerProgress,
-  allMissions: MissionDefinition[]
+  allMissions: MissionDefinition[],
+  now: Date = new Date(),
 ): PlayerDashboardStats {
   const tracks = {
     intro: { completed: 0, total: 0, stars: 0, maxStars: 0 },
@@ -155,6 +165,11 @@ export function computePlayerStats(
     }
   }
 
+  const missionStreakStatus = getActiveMissionStreak(progress, now);
+  const dailyChallengesCompletedCount = progress.completedDailyChallenges
+    ? Object.keys(progress.completedDailyChallenges).length
+    : 0;
+
   return {
     rank: RANK_TIERS[currentRankIdx],
     nextRank: currentRankIdx < RANK_TIERS.length - 1 ? RANK_TIERS[currentRankIdx + 1] : null,
@@ -167,6 +182,18 @@ export function computePlayerStats(
     earnedBadgeCount,
     totalBadgeCount: BADGES.length,
     glossaryUnlockedCount: progress.unlockedGlossary.length,
+    dailyStreak: Math.max(1, Math.floor(progress.dailyStreak || 1)),
+    longestStreak: Math.max(
+      Math.max(1, Math.floor(progress.dailyStreak || 1)),
+      Math.floor(progress.longestStreak || 1),
+    ),
+    lastLoginDate: progress.lastLoginDate ?? null,
+    missionStreak: missionStreakStatus.activeStreak,
+    longestMissionStreak: missionStreakStatus.longestStreak,
+    completedMissionToday: missionStreakStatus.completedToday,
+    missionStreakAtRisk: missionStreakStatus.atRisk,
+    lastMissionCompletedDate: progress.lastMissionCompletedDate ?? null,
+    dailyChallengesCompletedCount,
     tracks,
     badges,
   };

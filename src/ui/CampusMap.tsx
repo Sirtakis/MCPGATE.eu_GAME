@@ -21,6 +21,8 @@ import {
   Mic,
   Film,
   Users,
+  Flame,
+  CalendarCheck,
 } from 'lucide-react';
 import { BADGES, UI_TEXT, t } from '../content/i18n';
 import {
@@ -30,10 +32,13 @@ import {
   MissionDefinition,
   NIGHT_SHIFT_MISSION,
 } from '../content/missions';
+import { getDailyChallengeForDate } from '../engine/dailyChallenge';
 import {
   PlayerProgress,
   exportProgressJson,
+  getActiveMissionStreak,
   importProgressJson,
+  toLocalDateKey,
 } from '../engine/storage';
 import { Language, ThemeMode } from '../engine/types';
 import { playClick } from './sound';
@@ -92,6 +97,10 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   const sandboxUnlocked = adminCompleted >= 2 && devCompleted >= 2;
   const totalStars = Object.values(progress.missions).reduce((sum, m) => sum + (m.stars ?? 0), 0);
   const maxStars = (1 + ADMIN_MISSIONS.length + DEV_MISSIONS.length + 1) * 3;
+  const todayKey = toLocalDateKey();
+  const todaysChallenge = getDailyChallengeForDate(todayKey);
+  const dailyDone = Boolean(progress.completedDailyChallenges?.[todayKey]);
+  const missionStreakStatus = getActiveMissionStreak(progress);
 
   const handleDownloadJson = () => {
     const blob = new Blob([exportProgressJson(progress)], { type: 'application/json' });
@@ -690,6 +699,64 @@ export const CampusMap: React.FC<CampusMapProps> = ({
               </div>
             </div>
           </div>
+        </section>
+
+        {/* Daily Security Challenge & Mission Streak Banner */}
+        <section
+          aria-label={lang === 'de' ? 'Tägliche Sicherheits-Challenge' : 'Daily Security Challenge'}
+          className={`rounded-xl border px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            dailyDone
+              ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-[#0F2322]'
+              : 'border-sky-500/45 bg-white dark:bg-[#111B2E]'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+                dailyDone
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-sky-500/15 border-sky-500/40 text-sky-600 dark:text-sky-400'
+              }`}
+            >
+              <CalendarCheck className="w-4 h-4" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                  {lang === 'de' ? 'TAGES-CHALLENGE' : 'DAILY CHALLENGE'} · {todaysChallenge.code}
+                </span>
+                <span className="text-slate-400" aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 font-semibold tabular-nums">
+                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                  {missionStreakStatus.activeStreak}d {lang === 'de' ? 'Serie' : 'streak'}
+                </span>
+              </div>
+              <div className="text-sm font-display font-bold truncate">
+                {todaysChallenge.title[lang]}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenDashboard();
+            }}
+            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              dailyDone
+                ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold'
+            }`}
+          >
+            {dailyDone
+              ? lang === 'de'
+                ? 'Heute gelöst · Rangliste ansehen'
+                : 'Completed Today · View Leaderboard'
+              : lang === 'de'
+              ? `Challenge lösen (+${todaysChallenge.bonusTrustPoints} Trust)`
+              : `Solve Daily Task (+${todaysChallenge.bonusTrustPoints} Trust)`}
+          </button>
         </section>
 
         {/* Interactive Studio & 3D Operations Strip */}

@@ -161,6 +161,56 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: MissionScore (Public Leaderboard Entry, Zero PII)
+    function isValidMissionScore(data, scoreId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'missionId',
+          'missionTitle',
+          'stars',
+          'score',
+          'trustScore',
+          'completedCount',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'missionId',
+          'missionTitle',
+          'stars',
+          'score',
+          'trustScore',
+          'completedCount',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 2 && data.displayName.size() <= 32
+        && data.missionId is string
+        && data.missionId.size() >= 2 && data.missionId.size() <= 64
+        && data.missionId.matches('^[a-z0-9\\-]+$')
+        && scoreId == data.uid + '_' + data.missionId
+        && data.missionTitle is string
+        && data.missionTitle.size() >= 2 && data.missionTitle.size() <= 80
+        && data.stars is number && data.stars >= 1 && data.stars <= 3
+        && data.score is number && data.score >= 0 && data.score <= 10000
+        && data.trustScore is number && data.trustScore >= 0 && data.trustScore <= 100
+        && data.completedCount is number && data.completedCount >= 1 && data.completedCount <= 25
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection 1: Public Leaderboard Profiles (No PII; readable by Free Users & Gmail Users)
     match /playerProfiles/{uid} {
       allow get: if isValidId(uid) && existing().isPublic == true;
@@ -245,6 +295,44 @@ service cloud.firestore {
 
       // Terminal State Lock: Completed match records are immutable
       allow update, delete: if false;
+    }
+
+    // Collection 4: Public Completed Mission Scores (Zero PII; readable by all, writable by owner)
+    match /missionScores/{scoreId} {
+      allow get: if isValidId(scoreId) && existing().isPublic == true;
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(scoreId)
+        && isValidMissionScore(incoming(), scoreId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(scoreId)
+        && existing().uid == request.auth.uid
+        && isValidMissionScore(incoming(), scoreId)
+        && (
+          // Action: UpdateMissionBestScore
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'missionTitle',
+            'stars',
+            'score',
+            'trustScore',
+            'completedCount',
+            'updatedAt'
+          ])
+          && incoming().uid == existing().uid
+          && incoming().missionId == existing().missionId
+          && incoming().isPublic == existing().isPublic
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().score >= existing().score
+          && incoming().stars >= existing().stars
+        );
+
+      allow delete: if false;
     }
   }
 }

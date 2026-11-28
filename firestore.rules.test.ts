@@ -185,4 +185,5 @@ test('Rules file enforces default-deny catch-all, email_verified, PII isolation,
   assert.match(rules, /request\.auth\.token\.email_verified == true/);
   assert.match(rules, /match \/playerPrivate\/\{uid\}[\s\S]*allow list: if false;/);
   assert.match(rules, /match \/matchRecords\/\{matchId\}[\s\S]*allow update, delete: if false;/);
+  assert.match(rules, /match \/missionScores\/\{scoreId\}[\s\S]*isValidMissionScore\(incoming\(\), scoreId\)/);
 });

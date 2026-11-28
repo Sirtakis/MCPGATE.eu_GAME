@@ -3,20 +3,29 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ALL_MISSIONS,
   MissionDefinition,
   MissionEvaluation,
   MissionSetupResult,
 } from './content/missions';
+import { DailyChallengeDefinition } from './engine/dailyChallenge';
 import { GatewaySimulator } from './engine/gateway-sim';
+import { HelpContextPayload } from './engine/helpAssistant';
 import {
   BadgeId,
   PlayerProgress,
   createDefaultProgress,
   loadProgress,
+  recordMissionCompletionDay,
   saveProgress,
 } from './engine/storage';
+import {
+  auth,
+  computeMissionScorePoints,
+  submitMissionScore,
+} from './firebase/firebaseClient';
 import { CampusMap } from './ui/CampusMap';
 import { ControlRoomWorkspace } from './ui/ControlRoomWorkspace';
 import { DevLabWorkspace } from './ui/DevLabWorkspace';
@@ -29,6 +38,7 @@ import {
 } from './ui/MissionChrome';
 import { Gateway3DScene } from './ui/Gateway3DScene';
 import { FirebaseErrorBoundary } from './ui/FirebaseErrorBoundary';
+import { FloatingHelpChatbot } from './ui/FloatingHelpChatbot';
 import { MentorChatModal } from './ui/MentorChatModal';
 import { MultiplayerArenaView } from './ui/MultiplayerArenaView';
 import { NightShiftMission } from './ui/NightShiftMission';
@@ -64,6 +74,7 @@ export default function App() {
   const [glossaryTerm, setGlossaryTerm] = useState<string | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [helpChatOpen, setHelpChatOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [videoOpen, setVideoOpen] = useState(false);
 
@@ -99,6 +110,8 @@ export default function App() {
       if (e.key === 'Escape') {
         if (chatOpen) {
           setChatOpen(false);
+        } else if (helpChatOpen) {
+          setHelpChatOpen(false);
         } else if (voiceOpen) {
           setVoiceOpen(false);
         } else if (videoOpen) {
@@ -122,7 +135,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chatOpen, voiceOpen, videoOpen, dashboardOpen, glossaryOpen, screen, toggleMute]);
+  }, [chatOpen, helpChatOpen, voiceOpen, videoOpen, dashboardOpen, glossaryOpen, screen, toggleMute]);
 
   const launchMission = useCallback(async (mission: MissionDefinition) => {
     setActiveMission(mission);
@@ -142,6 +155,16 @@ export default function App() {
     (result: MissionEvaluation) => {
       setEvaluation(result);
       if (!activeMission) return;
+
+      const existingNow = progress.missions[activeMission.id];
+      const nextTrustNow = Math.max(0, Math.min(100, progress.trustScore + result.trustDelta));
+      const bestStarsNow = existingNow?.completed
+        ? (Math.max(existingNow.stars, result.stars) as 1 | 2 | 3)
+        : result.stars;
+      const bestHintsNow = Math.min(existingNow?.hintsUsed ?? hintsUsed, hintsUsed);
+      const completedCountNow =
+        Object.values(progress.missions).filter((m) => m.completed).length +
+        (result.passed && !existingNow?.completed ? 1 : 0);
 
       setProgress((prev) => {
         const existing = prev.missions[activeMission.id];
@@ -176,16 +199,62 @@ export default function App() {
           }
         }
 
-        return {
+        const baseNext: PlayerProgress = {
           ...prev,
           trustScore: nextTrust,
           missions: nextMissions,
           badges: Array.from(nextBadges),
           unlockedGlossary: Array.from(nextGlossary),
         };
+
+        return result.passed ? recordMissionCompletionDay(baseNext) : baseNext;
+      });
+
+      // Automatically publish best score to Firestore leaderboard if signed in with verified Gmail
+      const currentUser = auth.currentUser;
+      if (result.passed && currentUser?.emailVerified) {
+        const score = computeMissionScorePoints(bestStarsNow, bestHintsNow, nextTrustNow);
+        void submitMissionScore(currentUser, {
+          missionId: activeMission.id,
+          missionTitle: `${activeMission.numberLabel} · ${activeMission.title.en}`,
+          stars: bestStarsNow,
+          score,
+          trustScore: nextTrustNow,
+          completedCount: Math.max(1, completedCountNow),
+        }).catch(() => {
+          // Detailed Firestore context is already logged by handleFirestoreError
+        });
+      }
+    },
+    [activeMission, hintsUsed, progress.missions, progress.trustScore]
+  );
+
+  const handleCompleteDailyChallenge = useCallback(
+    (dateKey: string, challenge: DailyChallengeDefinition) => {
+      setProgress((prev) => {
+        if (prev.completedDailyChallenges?.[dateKey]) {
+          return prev;
+        }
+        const nextTrust = Math.max(
+          0,
+          Math.min(100, prev.trustScore + challenge.bonusTrustPoints),
+        );
+        const withChallenge: PlayerProgress = {
+          ...prev,
+          trustScore: nextTrust,
+          completedDailyChallenges: {
+            ...(prev.completedDailyChallenges ?? {}),
+            [dateKey]: {
+              challengeId: challenge.id,
+              completedAt: new Date().toISOString(),
+              bonusAwarded: challenge.bonusTrustPoints,
+            },
+          },
+        };
+        return recordMissionCompletionDay(withChallenge);
       });
     },
-    [activeMission, hintsUsed]
+    [],
   );
 
   const openGlossary = useCallback((termId?: string) => {
@@ -194,6 +263,30 @@ export default function App() {
   }, []);
 
   const hasProgress = Object.keys(progress.missions).length > 0;
+  const completedMissionsCount = useMemo(
+    () => Object.values(progress.missions).filter((m) => m.completed).length,
+    [progress.missions],
+  );
+
+  const helpContext = useMemo<HelpContextPayload>(() => {
+    const lang = progress.language;
+    return {
+      screen,
+      trustScore: Math.round(progress.trustScore),
+      completedMissions: completedMissionsCount,
+      totalMissions: ALL_MISSIONS.length,
+      mission:
+        screen === 'mission' && activeMission
+          ? {
+              id: activeMission.id,
+              numberLabel: activeMission.numberLabel,
+              title: activeMission.title[lang],
+              subtitle: activeMission.subtitle[lang],
+              objectives: activeMission.objectives[lang],
+            }
+          : undefined,
+    };
+  }, [screen, activeMission, progress.language, progress.trustScore, completedMissionsCount]);
 
   return (
     <>
@@ -379,6 +472,7 @@ export default function App() {
         onSelectMission={(m) => {
           void launchMission(m);
         }}
+        onCompleteDailyChallenge={handleCompleteDailyChallenge}
       />
 
       <MentorChatModal
@@ -397,6 +491,15 @@ export default function App() {
         open={videoOpen}
         lang={progress.language}
         onClose={() => setVideoOpen(false)}
+      />
+
+      <FloatingHelpChatbot
+        open={helpChatOpen}
+        onToggleOpen={() => setHelpChatOpen((v) => !v)}
+        onClose={() => setHelpChatOpen(false)}
+        lang={progress.language}
+        context={helpContext}
+        hidden={chatOpen}
       />
     </>
   );

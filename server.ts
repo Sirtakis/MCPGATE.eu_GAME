@@ -18,12 +18,17 @@ import {
   validateVideoPrompt,
 } from './src/engine/aiStudioConfig.ts';
 import {
+  buildHelpSystemInstruction,
+  sanitizeHelpContext,
+} from './src/engine/helpAssistant.ts';
+import {
   animateImageToVideo,
   createGeminiClient,
   formatGeminiError,
   generateVideoFromText,
   getGeminiApiKey,
   runMentorChat,
+  streamMentorChat,
 } from './src/server/gemini.ts';
 import { ArenaMultiplayerServer } from './src/server/arenaServer.ts';
 
@@ -79,6 +84,69 @@ async function startServer() {
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Streaming SSE AI Help floating chatbot endpoint (gemini-4-hydrogen default)
+  app.post('/api/chat/stream', async (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) {
+      res.status(400).json({ error: 'Message cannot be empty.' });
+      return;
+    }
+
+    const requestedModel = typeof body.model === 'string' ? body.model : 'gemini-4-hydrogen';
+    const model = isValidChatModel(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
+    const history = sanitizeChatHistory(body.history);
+    const lang = body.lang === 'de' ? 'de' : 'en';
+    const helpContext = sanitizeHelpContext(body.context);
+    const systemInstruction = buildHelpSystemInstruction(helpContext, lang);
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    let clientClosed = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientClosed = true;
+      }
+    });
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!clientClosed && !res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    try {
+      let emitted = 0;
+      for await (const textChunk of streamMentorChat({
+        model,
+        systemInstruction,
+        history,
+        message: message.slice(0, 4000),
+      })) {
+        if (clientClosed) break;
+        emitted += textChunk.length;
+        writeEvent({ chunk: textChunk });
+      }
+      if (!clientClosed) {
+        if (emitted === 0) {
+          writeEvent({ error: 'The model returned an empty response. Please try again.' });
+        } else {
+          writeEvent({ done: true, model });
+        }
+      }
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      writeEvent({ error: formatted.message });
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

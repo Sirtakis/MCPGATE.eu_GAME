@@ -192,6 +192,82 @@
         "status",
         "createdAt"
       ]
+    },
+    "MissionScore": {
+      "title": "MissionScore",
+      "description": "Public, non-PII top score entry for a completed Gateway Academy mission.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the verified player."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "description": "Public callsign displayed on the mission leaderboard."
+        },
+        "missionId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Identifier of the completed mission."
+        },
+        "missionTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Human-readable title of the completed mission."
+        },
+        "stars": {
+          "type": "number",
+          "description": "Best star rating earned for this mission (1 to 3)."
+        },
+        "score": {
+          "type": "number",
+          "description": "Best score achieved on this mission (0 to 10000)."
+        },
+        "trustScore": {
+          "type": "number",
+          "description": "Player Acme Trust Score when recorded (0 to 100)."
+        },
+        "completedCount": {
+          "type": "number",
+          "description": "Total completed missions by the player (1 to 25)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Marks score entry visible on the mission leaderboard."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first recorded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest high-score update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "missionId",
+        "missionTitle",
+        "stars",
+        "score",
+        "trustScore",
+        "completedCount",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -206,6 +282,10 @@
     "/matchRecords/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRecord" },
       "description": "Immutable per-player completed match history strictly scoped to the owning verified Gmail user."
+    },
+    "/missionScores/{scoreId}": {
+      "schema": { "$ref": "#/entities/MissionScore" },
+      "description": "Public top mission scores (no PII) per verified player and mission, readable by all players on the Player Dashboard leaderboard."
     }
   }
 }

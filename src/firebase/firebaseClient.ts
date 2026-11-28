@@ -398,3 +398,230 @@ export function subscribeMyMatchHistory(
     },
   );
 }
+
+export interface CloudMissionScore {
+  id: string;
+  uid: string;
+  displayName: string;
+  missionId: string;
+  missionTitle: string;
+  stars: number;
+  score: number;
+  trustScore: number;
+  completedCount: number;
+  isPublic: true;
+  updatedAtMs: number;
+}
+
+const VALID_MISSION_ID_RE = /^[a-z0-9-]+$/;
+
+function sanitizeMissionId(raw: string): string {
+  const cleaned = raw.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 64);
+  if (cleaned.length < 2 || !VALID_MISSION_ID_RE.test(cleaned)) {
+    throw new Error('Invalid missionId format for Firestore score.');
+  }
+  return cleaned;
+}
+
+function clampMissionTitle(raw: string): string {
+  const trimmed = raw.trim().replace(/\s+/g, ' ');
+  if (trimmed.length < 2) return 'Gateway Mission';
+  return trimmed.slice(0, 80);
+}
+
+/**
+ * Deterministic score calculation for completed Gateway Academy missions.
+ * Bounded to 100..10000 to match firebase-blueprint.json & firestore.rules.
+ */
+export function computeMissionScorePoints(
+  stars: number,
+  hintsUsed: number,
+  trustScore: number,
+): number {
+  const safeStars = Math.max(1, Math.min(3, Math.round(stars)));
+  const safeHints = Math.max(0, Math.min(3, Math.round(hintsUsed)));
+  const safeTrust = Math.max(0, Math.min(100, Math.round(trustScore)));
+  const raw = safeStars * 300 - safeHints * 40 + safeTrust;
+  return Math.max(100, Math.min(10000, Math.round(raw)));
+}
+
+export async function submitMissionScore(
+  user: User,
+  payload: {
+    missionId: string;
+    missionTitle: string;
+    stars: number;
+    score: number;
+    trustScore: number;
+    completedCount: number;
+  },
+): Promise<CloudMissionScore | null> {
+  if (!user.emailVerified) {
+    return null;
+  }
+
+  const uid = sanitizeUid(user.uid);
+  const missionId = sanitizeMissionId(payload.missionId);
+  const scoreId = `${uid}_${missionId}`;
+  const path = `missionScores/${scoreId}`;
+
+  const displayName = clampDisplayName(user.displayName, user.email);
+  const missionTitle = clampMissionTitle(payload.missionTitle);
+  const incomingStars = Math.max(1, Math.min(3, Math.round(payload.stars)));
+  const incomingScore = Math.max(0, Math.min(10000, Math.round(payload.score)));
+  const trustScore = Math.max(0, Math.min(100, Math.round(payload.trustScore)));
+  const completedCount = Math.max(1, Math.min(25, Math.round(payload.completedCount)));
+
+  const scoreRef = doc(db, 'missionScores', scoreId);
+  let existingData: Record<string, unknown> | null = null;
+  try {
+    const snap = await getDoc(scoreRef);
+    if (snap.exists()) {
+      existingData = snap.data() as Record<string, unknown>;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+
+  if (!existingData) {
+    try {
+      await setDoc(scoreRef, {
+        uid,
+        displayName,
+        missionId,
+        missionTitle,
+        stars: incomingStars,
+        score: incomingScore,
+        trustScore,
+        completedCount,
+        isPublic: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+
+    return {
+      id: scoreId,
+      uid,
+      displayName,
+      missionId,
+      missionTitle,
+      stars: incomingStars,
+      score: incomingScore,
+      trustScore,
+      completedCount,
+      isPublic: true,
+      updatedAtMs: Date.now(),
+    };
+  }
+
+  const prevScore = Number(existingData.score ?? 0);
+  const prevStars = Number(existingData.stars ?? 1);
+  const nextScore = Math.max(prevScore, incomingScore);
+  const nextStars = Math.max(prevStars, incomingStars);
+
+  try {
+    await updateDoc(scoreRef, {
+      displayName,
+      missionTitle,
+      stars: nextStars,
+      score: nextScore,
+      trustScore,
+      completedCount,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  return {
+    id: scoreId,
+    uid,
+    displayName,
+    missionId,
+    missionTitle,
+    stars: nextStars,
+    score: nextScore,
+    trustScore,
+    completedCount,
+    isPublic: true,
+    updatedAtMs: Date.now(),
+  };
+}
+
+export async function syncCompletedMissionsToLeaderboard(
+  user: User,
+  completedMissions: {
+    missionId: string;
+    missionTitle: string;
+    stars: number;
+    hintsUsed: number;
+  }[],
+  trustScore: number,
+): Promise<number> {
+  if (!user.emailVerified || completedMissions.length === 0) {
+    return 0;
+  }
+
+  const totalCompleted = Math.max(1, Math.min(25, completedMissions.length));
+  let synced = 0;
+  for (const m of completedMissions) {
+    const score = computeMissionScorePoints(m.stars, m.hintsUsed, trustScore);
+    const saved = await submitMissionScore(user, {
+      missionId: m.missionId,
+      missionTitle: m.missionTitle,
+      stars: m.stars,
+      score,
+      trustScore,
+      completedCount: totalCompleted,
+    });
+    if (saved) synced += 1;
+  }
+  return synced;
+}
+
+export function subscribeMissionLeaderboard(
+  onUpdate: (scores: CloudMissionScore[]) => void,
+  onError?: (err: Error) => void,
+): () => void {
+  const path = 'missionScores';
+  const q = query(collection(db, path), where('isPublic', '==', true), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const rows: CloudMissionScore[] = snapshot.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const ts = data.updatedAt as Timestamp | undefined;
+        return {
+          id: d.id,
+          uid: String(data.uid ?? ''),
+          displayName: String(data.displayName ?? 'Player'),
+          missionId: String(data.missionId ?? ''),
+          missionTitle: String(data.missionTitle ?? ''),
+          stars: Number(data.stars ?? 1),
+          score: Number(data.score ?? 0),
+          trustScore: Number(data.trustScore ?? 0),
+          completedCount: Number(data.completedCount ?? 1),
+          isPublic: true,
+          updatedAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
+        };
+      });
+      rows.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.stars !== a.stars) return b.stars - a.stars;
+        if (b.trustScore !== a.trustScore) return b.trustScore - a.trustScore;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+      onUpdate(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}

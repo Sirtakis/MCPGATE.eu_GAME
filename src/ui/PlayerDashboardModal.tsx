@@ -10,11 +10,16 @@ import {
   Compass,
   AlertOctagon,
   ArrowRight,
+  Flame,
 } from 'lucide-react';
 import { ALL_MISSIONS, INTRO_MISSION, MissionDefinition } from '../content/missions';
+import { DailyChallengeDefinition } from '../engine/dailyChallenge';
 import { BadgeDashboardItem, computePlayerStats } from '../engine/progression';
 import { BadgeId, PlayerProgress } from '../engine/storage';
 import { Language } from '../engine/types';
+import { DailyChallengeCard } from './DailyChallengeCard';
+import { FirebaseErrorBoundary } from './FirebaseErrorBoundary';
+import { MissionLeaderboard } from './MissionLeaderboard';
 import { playClick } from './sound';
 
 interface PlayerDashboardModalProps {
@@ -23,6 +28,7 @@ interface PlayerDashboardModalProps {
   lang: Language;
   onClose: () => void;
   onSelectMission: (mission: MissionDefinition) => void;
+  onCompleteDailyChallenge: (dateKey: string, challenge: DailyChallengeDefinition) => void;
 }
 
 type BadgeFilter = 'all' | 'earned' | 'locked';
@@ -112,6 +118,7 @@ export const PlayerDashboardModal: React.FC<PlayerDashboardModalProps> = ({
   lang,
   onClose,
   onSelectMission,
+  onCompleteDailyChallenge,
 }) => {
   const [filter, setFilter] = useState<BadgeFilter>('all');
 
@@ -213,8 +220,57 @@ export const PlayerDashboardModal: React.FC<PlayerDashboardModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-          {/* Top 4 KPI Readouts */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Top 5 KPI Readouts */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div
+              data-testid="daily-streak-card"
+              className="p-4 rounded-xl border border-orange-500/40 bg-orange-500/5 dark:bg-[#1A1614]"
+            >
+              <div className="flex items-center justify-between gap-1 text-xs font-mono text-orange-700 dark:text-orange-400">
+                <span>{lang === 'de' ? 'Tages-Serie' : 'Daily Streak'}</span>
+                {stats.completedMissionToday && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    {lang === 'de' ? 'Heute ✓' : 'Today ✓'}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-2xl font-display font-bold tabular-nums text-orange-600 dark:text-orange-400">
+                <Flame
+                  className={`w-5 h-5 shrink-0 ${
+                    stats.missionStreak > 0
+                      ? 'fill-orange-500 text-orange-500'
+                      : 'text-orange-400/70'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {stats.missionStreak}{' '}
+                  <span className="text-sm font-mono font-semibold">
+                    {stats.missionStreak === 1
+                      ? lang === 'de'
+                        ? 'Tag'
+                        : 'day'
+                      : lang === 'de'
+                      ? 'Tage'
+                      : 'days'}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums leading-snug">
+                {stats.completedMissionToday
+                  ? lang === 'de'
+                    ? `Mission heute gelöst · Bestwert: ${stats.longestMissionStreak} T.`
+                    : `Mission done today · Best: ${stats.longestMissionStreak}d`
+                  : stats.missionStreakAtRisk
+                  ? lang === 'de'
+                    ? `Löse heute eine Mission · Bestwert: ${stats.longestMissionStreak} T.`
+                    : `Complete a mission today · Best: ${stats.longestMissionStreak}d`
+                  : lang === 'de'
+                  ? `Missionen in Folge · Login: ${stats.dailyStreak} T.`
+                  : `Mission streak · Login: ${stats.dailyStreak}d`}
+              </div>
+            </div>
+
             <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1526]">
               <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                 {lang === 'de' ? 'Abzeichen' : 'Badges Earned'}
@@ -275,6 +331,18 @@ export const PlayerDashboardModal: React.FC<PlayerDashboardModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Daily Security Configuration Challenge */}
+          <DailyChallengeCard
+            progress={progress}
+            lang={lang}
+            onCompleteDailyChallenge={onCompleteDailyChallenge}
+          />
+
+          {/* Firestore Mission Leaderboard */}
+          <FirebaseErrorBoundary>
+            <MissionLeaderboard progress={progress} lang={lang} />
+          </FirebaseErrorBoundary>
 
           {/* Badge Showcase Section */}
           <section className="space-y-4">

@@ -88,6 +88,40 @@ export async function runMentorChat(params: {
   return { reply: text, model: params.model };
 }
 
+export async function* streamMentorChat(params: {
+  model: ChatModelId;
+  systemInstruction: string;
+  history: ChatTurn[];
+  message: string;
+}): AsyncGenerator<string, void, unknown> {
+  const ai = createGeminiClient();
+  const contents = [
+    ...params.history.map((turn) => ({
+      role: turn.role,
+      parts: [{ text: turn.text }],
+    })),
+    {
+      role: 'user' as const,
+      parts: [{ text: params.message }],
+    },
+  ];
+
+  // Do not pass deprecated sampling parameters (temperature, topP, topK) to Gemini 4 models.
+  const stream = await ai.models.generateContentStream({
+    model: params.model,
+    contents,
+    config: {
+      systemInstruction: params.systemInstruction,
+    },
+  });
+
+  for await (const chunk of stream) {
+    if (chunk.text) {
+      yield chunk.text;
+    }
+  }
+}
+
 export interface VideoGenerationOutput {
   videoDataUrl?: string;
   videoUri?: string;
